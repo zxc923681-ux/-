@@ -1,0 +1,410 @@
+-- xm_whitelist.lua
+-- 顶部：服务与白名单验证（含逐字动画 + Kick 本地玩家）
+-- 注意：Kick() 只会踢运行脚本的本地账号，不影响其他玩家
+
+-- -----------------------------
+-- 服务（一次性声明，后续脚本共用）
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local ProximityPromptService = game:GetService("ProximityPromptService")
+local HttpService = game:GetService("HttpService")
+
+local LP = Players.LocalPlayer
+local Character = LP.Character or LP.CharacterAdded:Wait()
+-- -----------------------------
+
+-- raw 白名单链接（确认为 raw.githubusercontent.com 格式）
+local whitelistURL = "https://raw.githubusercontent.com/zxc923681-ux/-/main/list.json"
+
+-- 尝试加载白名单（带重试）
+local function FetchWhitelist(url, tries)
+    tries = tries or 3
+    for i = 1, tries do
+        local ok, res = pcall(function() return game:HttpGet(url) end)
+        if ok and res and res ~= "" then
+            local ok2, tbl = pcall(function() return HttpService:JSONDecode(res) end)
+            if ok2 and type(tbl) == "table" then
+                return tbl
+            end
+        end
+        warn("[XM白名单] 第 " .. tostring(i) .. " 次加载失败，等待后重试...")
+        task.wait(1.5)
+    end
+    return nil
+end
+
+local whitelist = FetchWhitelist(whitelistURL, 3)
+
+-- 如果无法加载白名单，则提示并停止（不继续执行主脚本）
+if not whitelist then
+    pcall(function()
+        game.StarterGui:SetCore("SendNotification", {
+            Title = "白名单错误",
+            Text = "无法加载白名单，请检查链接或网络",
+            Duration = 6
+        })
+    end)
+    return
+end
+
+-- 检查是否在白名单内（支持用户名或 UserId）
+local function IsWhitelisted(lp, list)
+    for _, v in ipairs(list) do
+        if tostring(v) == tostring(lp.Name) or tostring(v) == tostring(lp.UserId) then
+            return true
+        end
+    end
+    return false
+end
+
+local authorized = IsWhitelisted(LP, whitelist)
+
+if not authorized then
+    -- 创建屏幕 GUI 显示逐字动画：请加白名单才能使用脚本
+    local screenGui = Instance.new("ScreenGui")
+    screenGui.Name = "XMWhitelistNotice"
+    screenGui.ResetOnSpawn = false
+    screenGui.Parent = LP:FindFirstChildOfClass("PlayerGui") or game:GetService("StarterGui")
+
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(1, 0, 1, 0)
+    frame.Position = UDim2.new(0, 0, 0, 0)
+    frame.BackgroundTransparency = 1
+    frame.Parent = screenGui
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(0.8, 0, 0.15, 0)
+    label.Position = UDim2.new(0.1, 0, 0.42, 0)
+    label.BackgroundTransparency = 0.35
+    label.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    label.BorderSizePixel = 0
+    label.TextScaled = false
+    label.Font = Enum.Font.SourceSansBold
+    label.TextSize = 36
+    label.TextWrapped = true
+    label.TextColor3 = Color3.fromRGB(255, 255, 255)
+    label.TextStrokeTransparency = 0.6
+    label.Text = ""
+    label.Parent = frame
+
+    -- 逐字显示函数（支持 UTF-8）
+    local function TypeWriter(targetLabel, text, speed)
+        speed = speed or 0.06
+        targetLabel.Text = ""
+        local chars = {}
+        for p, c in utf8.codes(text) do
+            table.insert(chars, utf8.char(c))
+        end
+        for i = 1, #chars do
+            local s = table.concat(chars, "", 1, i)
+            targetLabel.Text = s
+            task.wait(speed)
+        end
+    end
+
+    local displayText = "请加白名单才能使用脚本"
+
+    task.spawn(function()
+        TypeWriter(label, displayText, 0.06)
+    end)
+
+    pcall(function()
+        game.StarterGui:SetCore("SendNotification", {
+            Title = "未授权",
+            Text = "你未在白名单中，脚本将在短后退出。",
+            Duration = 5
+        })
+    end)
+
+    local waitTime = (#(displayText) * 0.06) + 2
+    task.wait(waitTime)
+
+    pcall(function()
+        LP:Kick("请加白名单才能使用该脚本。")
+    end)
+
+    return
+end
+
+-- 通过白名单后，继续加载主脚本
+print("[XM脚本] 白名单验证通过，继续加载主脚本。")
+
+-- //////////////////////////////////////////////////////////////////////////////
+-- // 从这里开始为你原始的 XM 脚本（我已移除重复的服务声明）
+-- //////////////////////////////////////////////////////////////////////////////
+
+-- ✅ 使用 WindUI 框架加载
+local WindUI = nil
+do
+    local ok, res = pcall(function()
+        return loadstring(game:HttpGet("https://raw.githubusercontent.com/ximaoxi452-jpg/WindUI/refs/heads/main/HUBGUI.txt"))()
+    end)
+    if ok then
+        WindUI = res
+    else
+        warn("[XM脚本] 无法加载 WindUI 框架:", res)
+        -- 尝试继续（但某些 UI 功能会失效）
+    end
+end
+
+-- ✅ 欢迎提示（如果 WindUI 可用）
+if WindUI then
+    WindUI:Notify({
+        Title = "XM脚本",
+        Content = "欢迎使用",
+        Duration = 1
+    })
+    WindUI:Notify({
+        Title = "XM脚本",
+        Content = "欢迎使用",
+        Duration = 2
+    })
+    WindUI:Notify({
+        Title = "XM脚本",
+        Content = "欢迎使用",
+        Duration = 3
+    })
+end
+
+-- ✅ 主窗口（如果 WindUI 可用）
+local Window = nil
+if WindUI then
+    Window = WindUI:CreateWindow({
+        Title = 'XM脚本',
+        Icon = "rbxassetid://4483362748",
+        IconThemed = true,
+        Author = "",
+        Folder = "CloudHub",
+        Size = UDim2.fromOffset(300, 200),
+        Transparent = true,
+        Theme = "Dark",
+        Background = "rbxassetid://",
+        User = { Enabled = true },
+        SideBarWidth = 200,
+        ScrollBarEnabled = true,
+    })
+end
+
+-- ✅ 打开按钮样式（动态彩虹流动动画）
+local OpenButton = nil
+if Window then
+    OpenButton = Window:EditOpenButton({
+        Title = "XM脚本",
+        Icon = "monitor",
+        CornerRadius = UDim.new(0,16),
+        StrokeThickness = 1,
+        Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(255,0,0)),
+            ColorSequenceKeypoint.new(0.1, Color3.fromRGB(255,127,0)),
+            ColorSequenceKeypoint.new(0.2, Color3.fromRGB(255,255,0)),
+            ColorSequenceKeypoint.new(0.3, Color3.fromRGB(0,255,0)),
+            ColorSequenceKeypoint.new(0.4, Color3.fromRGB(0,255,255)),
+            ColorSequenceKeypoint.new(0.5, Color3.fromRGB(0,0,255)),
+            ColorSequenceKeypoint.new(0.6, Color3.fromRGB(139,0,255)),
+            ColorSequenceKeypoint.new(0.7, Color3.fromRGB(255,0,255)),
+            ColorSequenceKeypoint.new(0.8, Color3.fromRGB(255,105,180)),
+            ColorSequenceKeypoint.new(0.9, Color3.fromRGB(255,20,147)),
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(255,0,0)),
+        }),
+        Draggable = true,
+    })
+end
+
+-- 动态彩虹流动效果（如果 OpenButton 存在）
+if OpenButton then
+    spawn(function()
+        local t = 0
+        while true do
+            t = t + 0.005
+            local offset = t % 1
+            OpenButton.Color = ColorSequence.new({
+                ColorSequenceKeypoint.new(0, Color3.fromHSV((0 + offset) % 1, 1, 1)),
+                ColorSequenceKeypoint.new(0.1, Color3.fromHSV((0.1 + offset) % 1, 1, 1)),
+                ColorSequenceKeypoint.new(0.2, Color3.fromHSV((0.2 + offset) % 1, 1, 1)),
+                ColorSequenceKeypoint.new(0.3, Color3.fromHSV((0.3 + offset) % 1, 1, 1)),
+                ColorSequenceKeypoint.new(0.4, Color3.fromHSV((0.4 + offset) % 1, 1, 1)),
+                ColorSequenceKeypoint.new(0.5, Color3.fromHSV((0.5 + offset) % 1, 1, 1)),
+                ColorSequenceKeypoint.new(0.6, Color3.fromHSV((0.6 + offset) % 1, 1, 1)),
+                ColorSequenceKeypoint.new(0.7, Color3.fromHSV((0.7 + offset) % 1, 1, 1)),
+                ColorSequenceKeypoint.new(0.8, Color3.fromHSV((0.8 + offset) % 1, 1, 1)),
+                ColorSequenceKeypoint.new(0.9, Color3.fromHSV((0.9 + offset) % 1, 1, 1)),
+                ColorSequenceKeypoint.new(1, Color3.fromHSV((1 + offset) % 1, 1, 1)),
+            })
+            RunService.RenderStepped:Wait()
+        end
+    end)
+end
+
+-- ✅ 标签页结构（如果 Window 存在）
+local Tabs = {}
+if Window then
+    Tabs.ElementsSection = Window:Section({
+        Title = "首页",
+        Icon = "rbxassetid://6026568198",
+        Opened = true,
+    })
+
+    Tabs.ZhuanmenSection = Window:Section({
+        Title = "专门脚本",
+        Opened = true,
+    })
+
+    Tabs.ParagraphTab = Tabs.ElementsSection:Tab({ Title = "首页", Icon = "type" })
+    Tabs.ButtonTab = Tabs.ElementsSection:Tab({ Title = "通用", Icon = "mouse-pointer-2" })
+    Tabs.FE1Tab = Tabs.ElementsSection:Tab({ Title = "FE脚本", Icon = "paintbrush" })
+    Tabs.SpeedTab = Tabs.ZhuanmenSection:Tab({ Title = "极速传奇功能", Icon = "zap" }) 
+
+    Window:SelectTab(1)
+
+    -- ✅ 首页信息展示
+    Tabs.ParagraphTab:Paragraph({
+        Title = "XM脚本",
+        Desc = "by: TY",
+        Image = "https://p2.ssl.qhimgs1.com/t04df25fb9fdc0c1dc8.webp",
+        ImageSize = 42,
+        Thumbnail = "https://p2.ssl.qhimgs1.com/t04df25fb9fdc0c1dc8.webp",
+        ThumbnailSize = 100
+    })
+
+    Tabs.ParagraphTab:Paragraph({
+        Title = "您的注入器: " .. (identifyexecutor and pcall(function() return identifyexecutor() end) and identifyexecutor() or "Unknown"),
+    })
+
+    Tabs.ParagraphTab:Paragraph({
+        Title = "您当前服务器ID: " .. tostring(game.GameId),
+        Callback = function()
+            setclipboard(tostring(game.GameId))
+        end
+    })
+
+    -- ✅ 通用功能
+    Tabs.ButtonTab:Button({
+        Title = "飞行模式 (F)",
+        Callback = function()
+            pcall(function()
+                loadstring(game:HttpGet("https://pastebin.com/raw/VXkPz2fF"))()
+            end)
+        end
+    })
+
+    Tabs.ButtonTab:Button({
+        Title = "隐身脚本",
+        Callback = function()
+            pcall(function()
+                loadstring(game:HttpGet("https://pastebin.com/raw/7QY7xLzN"))()
+            end)
+        end
+    })
+
+    Tabs.ButtonTab:Button({
+        Title = "夜视模式",
+        Callback = function()
+            pcall(function()
+                game.Lighting.Brightness = 2
+                game.Lighting.FogEnd = 100000
+                game.Lighting.GlobalShadows = false
+                game.Lighting.ClockTime = 14
+                WindUI:Notify({
+                    Title = "XM脚本",
+                    Content = "夜视模式已启用",
+                    Duration = 2
+                })
+            end)
+        end
+    })
+
+    -- ✅ FE脚本页
+    Tabs.FE1Tab:Button({
+        Title = "FE R15舞蹈",
+        Callback = function()
+            pcall(function()
+                loadstring(game:HttpGet("https://pastebin.com/raw/K2S7T6yD"))()
+            end)
+        end
+    })
+
+    Tabs.FE1Tab:Button({
+        Title = "FE 坐姿动画",
+        Callback = function()
+            pcall(function()
+                loadstring(game:HttpGet("https://pastebin.com/raw/jbV1U3vv"))()
+            end)
+        end
+    })
+
+    -- ✅ 极速传奇功能页
+    Tabs.SpeedTab:Button({
+        Title = "极速模式",
+        Callback = function()
+            local humanoid = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
+            if humanoid then
+                humanoid.WalkSpeed = 120
+                WindUI:Notify({
+                    Title = "XM脚本",
+                    Content = "移动速度已提升至120",
+                    Duration = 2
+                })
+            end
+        end
+    })
+
+    Tabs.SpeedTab:Button({
+        Title = "恢复默认速度",
+        Callback = function()
+            local humanoid = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
+            if humanoid then
+                humanoid.WalkSpeed = 16
+                WindUI:Notify({
+                    Title = "XM脚本",
+                    Content = "速度已恢复默认",
+                    Duration = 2
+                })
+            end
+        end
+    })
+
+    -- ✅ 传送功能页
+    local TeleportTab = Tabs.ElementsSection:Tab({ Title = "传送功能", Icon = "map-pin" })
+
+    local PlayerList = {}
+    local function UpdatePlayerList()
+        PlayerList = {}
+        for _, player in ipairs(Players:GetPlayers()) do
+            table.insert(PlayerList, player.Name)
+        end
+    end
+
+    Players.PlayerAdded:Connect(UpdatePlayerList)
+    Players.PlayerRemoving:Connect(UpdatePlayerList)
+    UpdatePlayerList()
+
+    TeleportTab:Dropdown({
+        Title = "传送到玩家",
+        Values = PlayerList,
+        Callback = function(selected)
+            local target = Players:FindFirstChild(selected)
+            if target and target.Character and target.Character:FindFirstChild("HumanoidRootPart") then
+                Character:PivotTo(target.Character.HumanoidRootPart.CFrame)
+                WindUI:Notify({
+                    Title = "XM脚本",
+                    Content = "已传送到 " .. selected,
+                    Duration = 2
+                })
+            end
+        end
+    })
+
+    -- ✅ 功能结束提示
+    WindUI:Notify({
+        Title = "XM脚本",
+        Content = "所有功能加载完毕 ✅",
+        Duration = 4
+    })
+else
+    -- 如果 Window/WindUI 无法加载，仍打印基本信息
+    print("[XM脚本] WindUI 未加载，UI 功能不可用。")
+end
+
+-- 脚本结束
